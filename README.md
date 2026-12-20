@@ -66,4 +66,3 @@ src/
   main.tsx
   index.css
 ```
-# MisRotas
