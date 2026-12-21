@@ -27,10 +27,12 @@ function normalizeText(s: string): string {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
 
-function withAtlanticoContext(query: string): string {
+function withAtlanticoContext(query: string, bias?: { lat: number; lng: number }): string {
   const q = query.trim().replace(/[,\s]+$/, '')
   const lower = q.toLowerCase()
-  if (lower.includes('atlántico') || lower.includes('atlantico') || lower.includes('colombia')) return q
+  if (lower.includes('atlántico') || lower.includes('atlantico') || lower.includes('colombia') || lower.includes('soledad') || lower.includes('barranquilla')) return q
+  // Si hay bias (origen establecido), forzar "Soledad, Atlántico" por defecto en lugar de solo "Atlántico" para que Nominatim priorice Soledad frente a Barranquilla.
+  if (bias) return `${q}, Soledad, Atlántico, Colombia`
   return `${q}, Atlántico, Colombia`
 }
 
@@ -110,7 +112,7 @@ export async function geocodeOne(query: string, opts?: GeocodeOptions): Promise<
   const cached = geoCache.get(cacheKey)
   if (cached) return cached
 
-  const q = withAtlanticoContext(query)
+  const q = withAtlanticoContext(query, bias)
   const locality = explicitLocalityTokens(query)
   // Sin ciudad/barrio explícitos y con origen: acotar al área del origen para no terminar en otro municipio.
   const firstBounded = resolveBounded(opts?.bounded)
@@ -125,7 +127,7 @@ export async function geocodeOne(query: string, opts?: GeocodeOptions): Promise<
     const street = parts[0].replace(/\s+#.*$/, '').trim()
     const tail = parts.length > 1 ? parts.slice(-2) : []
     const rawSimplified = [street, ...tail].filter(Boolean).join(', ').trim()
-    const simplified = withAtlanticoContext(rawSimplified)
+    const simplified = withAtlanticoContext(rawSimplified, bias)
     if (simplified && simplified !== q) {
       await new Promise((res) => setTimeout(res, GEO_DELAY_MS))
       const simplifiedLocality = explicitLocalityTokens(rawSimplified)
