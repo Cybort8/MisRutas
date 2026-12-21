@@ -67,14 +67,15 @@ function pickResult(
   localityTokens: string[] = []
 ): AddressResult | null {
   if (!results.length) return null
-  // Si el usuario escribió barrio/ciudad, solo aceptar resultados que los mencionen.
   const hasNames = results.some((r) => r.displayName)
   const pool = localityTokens.length && hasNames
     ? results.filter((r) => matchesLocality(r, localityTokens))
     : results
   if (!pool.length) return null
   if (!bias) return pool[0]
-  return pool.reduce((best, r) => (dist2(r, bias) < dist2(best, bias) ? r : best), pool[0])
+  // Si hay bias, ordenamos por distancia al origen y escogemos el más cercano estrictamente.
+  const sorted = [...pool].sort((a, b) => dist2(a, bias) - dist2(b, bias))
+  return sorted[0]
 }
 
 export async function geocodeAddress(
@@ -115,9 +116,8 @@ export async function geocodeOne(query: string, opts?: GeocodeOptions): Promise<
   const q = withAtlanticoContext(query, bias)
   const locality = explicitLocalityTokens(query)
   // Sin ciudad/barrio explícitos y con origen: acotar al área del origen para no terminar en otro municipio.
-  const firstBounded = resolveBounded(opts?.bounded)
-  const limit = opts?.limit ?? (bias ? 5 : 1)
-  const results = await geocodeAddress(q, { ...opts, limit, bounded: firstBounded })
+    const limit = opts?.limit ?? (bias ? 5 : 1)
+  const results = await geocodeAddress(q, { ...opts, limit, bounded: true })
   const picked = pickResult(results, bias, locality)
   let found: GeoResult | null = picked ? { lat: picked.lat, lng: picked.lng } : null
 
@@ -131,8 +131,7 @@ export async function geocodeOne(query: string, opts?: GeocodeOptions): Promise<
     if (simplified && simplified !== q) {
       await new Promise((res) => setTimeout(res, GEO_DELAY_MS))
       const simplifiedLocality = explicitLocalityTokens(rawSimplified)
-      const fallbackBounded = resolveBounded(opts?.bounded)
-      const fallback = await geocodeAddress(simplified, { ...opts, limit, bounded: fallbackBounded })
+            const fallback = await geocodeAddress(simplified, { ...opts, limit, bounded: true })
       const fallbackPicked = pickResult(fallback, bias, simplifiedLocality)
       if (fallbackPicked) found = { lat: fallbackPicked.lat, lng: fallbackPicked.lng, approximate: true }
     }
@@ -141,12 +140,6 @@ export async function geocodeOne(query: string, opts?: GeocodeOptions): Promise<
   return found
 }
 
-function resolveBounded(
-  requested: boolean | undefined
-): boolean {
-  if (requested !== undefined) return requested
-  return false
-}
 
 export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
   const url = new URL('https://nominatim.openstreetmap.org/reverse')
