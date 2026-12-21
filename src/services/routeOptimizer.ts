@@ -18,53 +18,75 @@ export function haversineKm(a: Point, b: Point): number {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)))
 }
 
-function routeDistanceKm(order: number[], points: Point[], origin: Point, roundTrip: boolean): number {
-  let dist = 0
-  let prev = origin
-  for (const idx of order) {
-    dist += haversineKm(prev, points[idx])
-    prev = points[idx]
-  }
-  if (roundTrip && order.length > 0) dist += haversineKm(prev, origin)
-  return dist
+function buildDistanceMatrix(points: Point[]): number[][] {
+  return points.map((a) => points.map((b) => haversineKm(a, b)))
 }
 
-function nearestNeighbor(points: Point[], origin: Point, roundTrip: boolean): number[] {
-  const remaining = points.map((_, i) => i)
-  const order: number[] = []
-  let prev = origin
-  while (remaining.length) {
-    let bestPos = 0
-    let bestDist = Infinity
-    for (let i = 0; i < remaining.length; i++) {
-      const d = haversineKm(prev, points[remaining[i]])
-      if (d < bestDist) { bestDist = d; bestPos = i }
+export function optimizeRoute2Opt(
+  costMatrix: number[][],
+  startIndex = 0,
+  closedLoop = false
+): number[] {
+  const n = costMatrix.length;
+  if (n <= 2) return Array.from({ length: n }, (_, i) => i);
+
+  // 1. Semilla con Nearest Neighbor desde el origen
+  const visited = new Array<boolean>(n).fill(false);
+  const route: number[] = [startIndex];
+  visited[startIndex] = true;
+
+  while (route.length < n) {
+    const current = route[route.length - 1];
+    let nextCity = -1;
+    let bestCost = Infinity;
+
+    for (let candidate = 0; candidate < n; candidate++) {
+      if (!visited[candidate] && costMatrix[current][candidate] < bestCost) {
+        bestCost = costMatrix[current][candidate];
+        nextCity = candidate;
+      }
     }
-    const [next] = remaining.splice(bestPos, 1)
-    order.push(next)
-    prev = points[next]
+    if (nextCity === -1) break;
+    route.push(nextCity);
+    visited[nextCity] = true;
   }
-  // simple 2-opt improvement
-  return twoOpt(order, points, origin, roundTrip)
-}
 
-function twoOpt(order: number[], points: Point[], origin: Point, roundTrip: boolean): number[] {
-  const n = order.length
-  if (n < 3) return order
-  let best = order.slice()
-  let bestDist = routeDistanceKm(best, points, origin, roundTrip)
-  let improved = true
+  // 2. Mejora local 2-opt (manteniendo fijo el origen en índice 0)
+  const tourCost = (order: number[]): number => {
+    let total = 0;
+    for (let i = 0; i < order.length - 1; i++) {
+      total += costMatrix[order[i]][order[i + 1]];
+    }
+    if (closedLoop && order.length > 1) {
+      total += costMatrix[order[order.length - 1]][order[0]];
+    }
+    return total;
+  };
+
+  let improved = true;
+  let bestOrder = [...route];
+  let bestTotal = tourCost(bestOrder);
+
   while (improved) {
-    improved = false
-    for (let i = 0; i < n - 1; i++) {
+    improved = false;
+    for (let i = 1; i < n - 1; i++) {
       for (let k = i + 1; k < n; k++) {
-        const candidate = best.slice(0, i).concat(best.slice(i, k + 1).reverse(), best.slice(k + 1))
-        const d = routeDistanceKm(candidate, points, origin, roundTrip)
-        if (d + 1e-6 < bestDist) { best = candidate; bestDist = d; improved = true }
+        const candidate = [
+          ...bestOrder.slice(0, i),
+          ...bestOrder.slice(i, k + 1).reverse(),
+          ...bestOrder.slice(k + 1),
+        ];
+        const candidateCost = tourCost(candidate);
+        if (candidateCost + 1e-6 < bestTotal) {
+          bestOrder = candidate;
+          bestTotal = candidateCost;
+          improved = true;
+        }
       }
     }
   }
-  return best
+
+  return bestOrder;
 }
 
 async function tryOsrmTrip(
@@ -79,7 +101,7 @@ async function tryOsrmTrip(
   const source = 'first'
   const destination = roundTrip ? 'first' : 'last'
   const roundtrip = roundTrip ? 'true' : 'false'
-  const url = `https://router.project-osrm.org/trip/v1/driving/${coordStr}?source=${source}&destination=${destination}&roundtrip=${roundtrip}&steps=false&geometries=geojson&overview=full&radiuses=${radiuses}`
+  const url = `https://router.project-osrm.org/trip/v1/driving/${coordStr}?source=${source}&destination=${destination}&roundtrip=${roundtrip}&steps=false&radiuses=${radiuses}`
   const res = await fetch(url)
   if (!res.ok) return null
   const data = await res.json()
@@ -94,15 +116,18 @@ async function tryOsrmTrip(
     .sort((a, b) => a.tripPos - b.tripPos)
     .map((x) => x.stop)
 
-  const geometry: [number, number][] = (trip.geometry.coordinates as [number, number][]).map(
-    ([lng, lat]: [number, number]) => [lat, lng]
-  )
   return {
     orderedStops: stopOrder,
     totalDistanceKm: trip.distance / 1000,
-    totalDurationMin: trip.duration / 60,
-    geometry
+    totalDurationMin: trip.duration / 60
   }
+}
+
+function tourDistanceKmFromMatrix(order: number[], matrix: number[][], closedLoop: boolean): number {
+  let total = 0
+  for (let i = 0; i < order.length - 1; i++) total += matrix[order[i]][order[i + 1]]
+  if (closedLoop && order.length > 1) total += matrix[order[order.length - 1]][order[0]]
+  return total
 }
 
 export async function optimizeRoute(opts: {
@@ -116,7 +141,7 @@ export async function optimizeRoute(opts: {
 
   if (geocoded.length === 0) {
     // Nothing to optimize spatially; keep as-is.
-    return { orderedStops: stops.slice(), totalDistanceKm: 0, totalDurationMin: 0, geometry: [] }
+    return { orderedStops: stops.slice(), totalDistanceKm: 0, totalDurationMin: 0 }
   }
 
   // shortcut: OSRM demo rejects >100 coords (origin + 100 stops = TooBig), so skip it and use local 2-opt; upgrade: self-host OSRM for large routes.
@@ -132,31 +157,44 @@ export async function optimizeRoute(opts: {
     }
   }
 
-  // Local fallback (nearest-neighbor + 2-opt)
-  const points = geocoded.map((s) => ({ lat: s.lat!, lng: s.lng! }))
-  const originPoint = origin ?? points[0]
-  const order = nearestNeighbor(points, originPoint, roundTrip)
+  // Local fallback (nearest-neighbor + 2-opt) usando matriz de distancias.
+  // Con origen: índice 0 = origen (fijo), 1..n = paradas. Sin origen: solo paradas y se prueba cada inicio.
+  const stopPoints = geocoded.map((s) => ({ lat: s.lat!, lng: s.lng! }))
+  let order: number[]
+  let totalDistanceKm = 0
+  if (origin) {
+    const points = [origin, ...stopPoints]
+    const matrix = buildDistanceMatrix(points)
+    const full = optimizeRoute2Opt(matrix, 0, roundTrip)
+    order = full.slice(1).map((i) => i - 1) // quitar origen y mapear a índices de paradas
+    totalDistanceKm = tourDistanceKmFromMatrix(full, matrix, roundTrip)
+  } else {
+    const matrix = buildDistanceMatrix(stopPoints)
+    let best: number[] = []
+    let bestDist = Infinity
+    for (let start = 0; start < stopPoints.length; start++) {
+      const candidate = optimizeRoute2Opt(matrix, start, roundTrip)
+      const d = tourDistanceKmFromMatrix(candidate, matrix, roundTrip)
+      if (d < bestDist) { bestDist = d; best = candidate }
+    }
+    order = best
+    totalDistanceKm = bestDist
+  }
   const orderedStops = order.map((i) => geocoded[i])
-  const totalDistanceKm = routeDistanceKm(order, points, originPoint, roundTrip)
   // rough ETA: 28 km/h urban average
   const totalDurationMin = (totalDistanceKm / 28) * 60
-  // simple straight-line geometry
-  const geometry: [number, number][] = []
-  let prev = originPoint
-  for (const s of orderedStops) {
-    geometry.push([prev.lat, prev.lng], [s.lat!, s.lng!])
-    prev = { lat: s.lat!, lng: s.lng! }
-  }
-  if (roundTrip && orderedStops.length > 0) geometry.push([prev.lat, prev.lng], [originPoint.lat, originPoint.lng])
-  return { orderedStops: [...orderedStops, ...ungeocoded], totalDistanceKm, totalDurationMin, geometry }
+  return { orderedStops: [...orderedStops, ...ungeocoded], totalDistanceKm, totalDurationMin }
 }
 
 export function formatKm(km: number): string {
-  return km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`
+  if (km < 0.995) return `${Math.round(km * 1000)} m`
+  return `${km.toFixed(1)} km`
 }
 export function formatMin(min: number): string {
-  if (min < 60) return `${Math.round(min)} min`
-  const h = Math.floor(min / 60)
-  const m = Math.round(min % 60)
+  const total = Math.round(min)
+  if (total < 60) return `${total} min`
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  if (m === 0) return `${h} h`
   return `${h} h ${m} min`
 }
