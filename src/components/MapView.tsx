@@ -33,11 +33,12 @@ function numberedIcon(n: number, done: boolean, isNext: boolean) {
 
 function FitBounds({ points }: { points: [number, number][] }) {
   const map = useMap()
+  const key = points.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join('|')
   useEffect(() => {
     if (points.length === 0) return
     if (points.length === 1) { map.setView(points[0], 15); return }
     map.fitBounds(L.latLngBounds(points), { padding: [30, 30] })
-  }, [map, points])
+  }, [map, key]) // reencuadra cuando cambia el conjunto de puntos; el drag no cambia coords hasta soltar
   return null
 }
 

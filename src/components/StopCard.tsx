@@ -11,9 +11,10 @@ interface Props {
   onMoveDown: () => void
   onChange: (patch: Partial<Stop>) => void
   onGeocode: () => void
+  geocoding?: boolean
 }
 
-export function StopCard({ index, stop, isNext, onToggleDone, onRemove, onMoveUp, onMoveDown, onChange, onGeocode }: Props) {
+export function StopCard({ index, stop, isNext, onToggleDone, onRemove, onMoveUp, onMoveDown, onChange, onGeocode, geocoding }: Props) {
   const done = stop.status === 'done'
   return (
     <div className={`rounded-2xl border p-3 transition ${done ? 'border-slate-800 bg-slate-900/40 opacity-70' : isNext ? 'border-emerald-500 bg-emerald-950/30 ring-1 ring-emerald-500' : 'border-slate-800 bg-slate-900'}`}>
@@ -49,8 +50,8 @@ export function StopCard({ index, stop, isNext, onToggleDone, onRemove, onMoveUp
                 )}
               </>
             ) : (
-              <button onClick={onGeocode} className="rounded-full bg-amber-900/50 px-2 py-1 text-amber-300 hover:bg-amber-900">
-                ⚠ Sin coordenadas · Geocodificar
+              <button onClick={onGeocode} disabled={geocoding} className="rounded-full bg-amber-900/50 px-2 py-1 text-amber-300 hover:bg-amber-900 disabled:opacity-50">
+                {geocoding ? 'Geocodificando...' : '⚠ Sin coordenadas · Geocodificar'}
               </button>
             )}
             {isNext && !done && <span className="rounded-full bg-emerald-600/30 px-2 py-1 text-emerald-300">Siguiente</span>}

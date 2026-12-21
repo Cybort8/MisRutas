@@ -5,6 +5,7 @@ import { MapView } from './components/MapView'
 import { SavedRoutes } from './components/SavedRoutes'
 import { formatKm, formatMin } from './services/routeOptimizer'
 import { openWaze } from './services/navigation'
+import { buildRouteShareText } from './services/share'
 
 export default function App() {
   const r = useRoute()
@@ -12,8 +13,6 @@ export default function App() {
   const [note, setNote] = useState('')
   const [bulk, setBulk] = useState('')
   const [showBulk, setShowBulk] = useState(false)
-  const [savingName, setSavingName] = useState('')
-
   const originPoint = useMemo(() => {
     if (r.current.originLat != null && r.current.originLng != null) {
       return { lat: r.current.originLat, lng: r.current.originLng, label: r.current.originLabel || 'Origen' }
@@ -36,9 +35,25 @@ export default function App() {
   }
 
   const save = () => {
-    const name = savingName.trim() || r.current.name
-    r.saveCurrent(name)
-    setSavingName('')
+    r.saveCurrent(r.current.name)
+  }
+
+  const shareRoute = async () => {
+    const text = buildRouteShareText(r.current)
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: r.current.name || 'MisRutas', text })
+        return
+      }
+    } catch {
+      // usuario canceló o share no disponible: seguimos al fallback de copiar
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      r.setMessage('Ruta copiada al portapapeles.')
+    } catch {
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+    }
   }
 
   const tabs: { id: Tab; label: string }[] = [
@@ -93,21 +108,45 @@ export default function App() {
 
         {r.tab === 'list' && (
           <div className="space-y-4">
+            {/* Route name */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+              <h2 className="mb-2 text-sm font-semibold text-slate-300">Nombre de la ruta</h2>
+              <div className="flex gap-2">
+                <input
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-emerald-500"
+                  placeholder="Ej. Reparto Soledad lunes"
+                  value={r.current.name}
+                  onChange={(e) => r.setName(e.target.value)}
+                />
+                <button onClick={save} className="shrink-0 rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-800">
+                  Guardar
+                </button>
+              </div>
+              <button onClick={() => { void shareRoute() }} className="mt-2 w-full rounded-xl bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-100 hover:bg-slate-700">
+                Compartir ruta (WhatsApp / copiar)
+              </button>
+            </section>
+
             {/* Origin */}
             <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-slate-300">Punto de partida</h2>
-                <button onClick={r.useMyLocation} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-slate-700">
-                  📍 Usar mi ubicación
-                </button>
+                <div className="flex gap-2">
+                  <button onClick={() => { void r.geocodeOrigin() }} disabled={r.geocoding} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50">
+                    Geocodificar
+                  </button>
+                  <button onClick={r.useMyLocation} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-slate-700">
+                    📍 Mi ubicación
+                  </button>
+                </div>
               </div>
               <input
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-emerald-500"
                 placeholder="Origen (ej. Calle 72 #43-15, Barranquilla)"
                 value={r.current.originLabel}
-                onChange={(e) => r.setOrigin(e.target.value, r.current.originLat, r.current.originLng)}
+                onChange={(e) => r.setOrigin(e.target.value)}
               />
-              {originPoint && <p className="mt-2 text-xs text-emerald-400">Origen GPS: {originPoint.lat.toFixed(5)}, {originPoint.lng.toFixed(5)}</p>}
+              {originPoint && <p className="mt-2 text-xs text-emerald-400">Origen geocodificado: {originPoint.lat.toFixed(5)}, {originPoint.lng.toFixed(5)}</p>}
             </section>
 
             {/* Add stop */}
@@ -180,9 +219,22 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => { void r.geocodeAllPending() }}
-                  className="rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-800"
+                  disabled={r.geocoding}
+                  className="rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
                 >
-                  Geocodificar faltantes
+                  {r.geocoding ? 'Geocodificando...' : 'Geocodificar faltantes'}
+                </button>
+              </div>
+
+              <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                <button onClick={() => { if (r.progress.done > 0) r.markAllPending() }} className="rounded-lg border border-slate-700 px-3 py-2 text-slate-300 hover:bg-slate-800">
+                  Marcar todas pendientes
+                </button>
+                <button onClick={() => { if (r.progress.done > 0 && confirm('¿Quitar las paradas completadas?')) r.clearCompleted() }} className="rounded-lg border border-slate-700 px-3 py-2 text-slate-300 hover:bg-slate-800">
+                  Quitar completadas
+                </button>
+                <button onClick={() => { if (r.progress.total > 0 && confirm('¿Borrar todas las paradas de la ruta actual?')) r.clearAllStops() }} className="rounded-lg border border-red-900/60 px-3 py-2 text-red-400 hover:bg-red-950/40">
+                  Borrar todo
                 </button>
               </div>
 
@@ -215,26 +267,12 @@ export default function App() {
                     onMoveDown={() => r.moveStop(stop.id, 1)}
                     onChange={(patch) => r.updateStop(stop.id, patch)}
                     onGeocode={() => { void r.geocodeStop(stop.id) }}
+                    geocoding={r.geocoding}
                   />
                 ))
               )}
             </section>
 
-            {/* Save */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-              <h2 className="mb-2 text-sm font-semibold text-slate-300">Guardar ruta</h2>
-              <div className="flex gap-2">
-                <input
-                  className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-emerald-500"
-                  placeholder="Nombre (ej. Ruta Martes)"
-                  value={savingName}
-                  onChange={(e) => setSavingName(e.target.value)}
-                />
-                <button onClick={save} className="rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-900">
-                  Guardar
-                </button>
-              </div>
-            </section>
           </div>
         )}
 

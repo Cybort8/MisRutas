@@ -12,13 +12,13 @@ PWA mobile-first para gestionar direcciones, optimizar rutas y navegar cada para
 
 ## Funciones
 - Agregar direcciones manualmente o en bloque (una por línea), con nota/alias.
-- Usar ubicación GPS actual como origen.
-- Geocodificar direcciones a coordenadas (prioriza Colombia `countrycodes=co`).
-- Optimizar orden de paradas (ida abierta o ida y vuelta).
-- Botón **Ir con Waze** por parada (deep link por coordenadas).
-- Marcar completadas y saltar a la siguiente pendiente.
-- Guardar/duplicar/cargar rutas.
-- Mapa con pines numerados y línea de ruta.
+- Usar ubicación GPS actual como origen, o geocodificar el origen escrito.
+- Geocodificar direcciones a coordenadas (prioriza Colombia `countrycodes=co`), con progreso y sin paralelizar (máx. ~1 req/s).
+- Optimizar orden de paradas (ida abierta o ida y vuelta); si faltan coordenadas, ofrece geocodificarlas antes.
+- Botón **Ir con Waze** por parada (deep link por coordenadas) y compartir la ruta (WhatsApp/copiar).
+- Marcar completadas, saltar a la siguiente pendiente y limpiar (marcar pendientes/quitar completadas/borrar todo).
+- Guardar/duplicar/cargar rutas con nombre editable y confirmación antes de reemplazar la ruta actual.
+- Mapa con pines numerados y línea de ruta (pines arrastrables).
 - Modo oscuro.
 
 ## Ejecutar en local
@@ -33,6 +33,12 @@ Abrir la URL que muestra Vite (normalmente `http://localhost:5173`).
 npm run build
 npm run preview
 ```
+
+## Pruebas
+```bash
+npm test
+```
+Verifica el fallback/caché de geocodificación y el orden de paradas (OSRM y fallback local). No añade dependencias: usa `esbuild`, que ya viene con Vite.
 
 ## Desplegar gratis
 - **Vercel**: importar el repo, framework Vite, build `npm run build`, output `dist`.
