@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -16,16 +16,16 @@ L.Icon.Default.mergeOptions({ iconRetinaUrl: markerIcon2x, iconUrl: markerIcon, 
 
 const originIcon = new L.DivIcon({
   className: '',
-  html: '<div style="background:#22c55e;color:#052e16;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;border:2px solid white;box-shadow:0 2px 6px #0008">A</div>',
-  iconSize: [28, 28],
-  iconAnchor: [14, 14]
+  html: '<div style="background:#50fa7b;color:#282a36;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;border:2px solid #f8f8f2;box-shadow:0 2px 8px #000a">A</div>',
+  iconSize: [30, 30],
+  iconAnchor: [15, 15]
 })
 
 function numberedIcon(n: number, done: boolean, isNext: boolean) {
-  const bg = done ? '#64748b' : isNext ? '#06b6d4' : '#3b82f6'
+  const bg = done ? '#6272a4' : isNext ? '#8be9fd' : '#bd93f9'
   return new L.DivIcon({
     className: '',
-    html: `<div style="background:${bg};color:white;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;border:2px solid white;box-shadow:0 2px 6px #0008">${n}</div>`,
+    html: `<div style="background:${bg};color:#282a36;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;border:2px solid #f8f8f2;box-shadow:0 2px 6px #0008">${n}</div>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14]
   })
@@ -48,6 +48,8 @@ export function MapView({ stops, origin, nextId, onMoveStop }: {
   nextId: string | null
   onMoveStop?: (id: string, lat: number, lng: number) => void
 }) {
+  const [useWazeEmbed, setUseWazeEmbed] = useState(false) // toggle Leaflet vs Waze LiveMap embed
+
   const points = useMemo(() => {
     const p: [number, number][] = []
     if (origin) p.push([origin.lat, origin.lng])
@@ -56,14 +58,41 @@ export function MapView({ stops, origin, nextId, onMoveStop }: {
   }, [stops, origin])
 
   const center: [number, number] = points[0] ?? [10.9685, -74.7813] // Barranquilla (Costa Caribe)
+  const embedLat = origin?.lat ?? center[0]
+  const embedLng = origin?.lng ?? center[1]
 
   return (
-    <div className="h-full w-full overflow-hidden rounded-2xl border border-slate-800">
-      <MapContainer center={center} zoom={12} style={{ height: '100%', width: '100%' }}>
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+    <div className="flex h-full w-full flex-col gap-2">
+      <div className="flex justify-end gap-1">
+        <button
+          onClick={() => setUseWazeEmbed(false)}
+          className={`rounded-lg px-3 py-1 text-xs font-semibold ${!useWazeEmbed ? 'bg-drac-green text-drac-bg' : 'bg-drac-surface text-drac-muted border border-drac-line'}`}
+        >
+          OSM (Leaflet)
+        </button>
+        <button
+          onClick={() => setUseWazeEmbed(true)}
+          className={`rounded-lg px-3 py-1 text-xs font-semibold ${useWazeEmbed ? 'bg-drac-cyan text-drac-bg' : 'bg-drac-surface text-drac-muted border border-drac-line'}`}
+        >
+          🗺️ Waze LiveMap
+        </button>
+      </div>
+      <div className="relative h-full w-full overflow-hidden rounded-2xl border border-drac-line">
+        {useWazeEmbed ? (
+          <iframe
+            src={`https://embed.waze.com/iframe?zoom=15&lat=${embedLat}&lon=${embedLng}&ct=livemap`}
+            width="100%"
+            height="100%"
+            style={{ border: 0, minHeight: '380px' }}
+            allowFullScreen
+            title="Waze LiveMap"
+          />
+        ) : (
+          <MapContainer center={center} zoom={12} style={{ height: '100%', width: '100%' }}>
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
         {points.length > 0 && <FitBounds points={points} />}
         {origin && (
           <Marker position={[origin.lat, origin.lng]} icon={originIcon}>
@@ -92,7 +121,7 @@ export function MapView({ stops, origin, nextId, onMoveStop }: {
                   {s.note && <><br /><span>{s.note}</span></>}
                   <br />
                   <button
-                    style={{ marginTop: 6, background: '#06b6d4', color: '#082f49', padding: '6px 10px', borderRadius: 8, fontWeight: 700, border: 'none' }}
+                    style={{ marginTop: 6, background: '#8be9fd', color: '#282a36', padding: '6px 10px', borderRadius: 8, fontWeight: 700, border: 'none' }}
                     onClick={() => openWaze({ lat: s.lat!, lng: s.lng!, address: s.address })}
                   >
                     Ir con Waze
@@ -102,8 +131,10 @@ export function MapView({ stops, origin, nextId, onMoveStop }: {
             </Marker>
           ) : null
         )}
-        {points.length >= 2 && <Polyline positions={points} pathOptions={{ color: '#22c55e', weight: 4, opacity: 0.8 }} />}
-      </MapContainer>
+        {points.length >= 2 && <Polyline positions={points} pathOptions={{ color: '#bd93f9', weight: 4, opacity: 0.8 }} />}
+          </MapContainer>
+        )}
+      </div>
     </div>
   )
 }
